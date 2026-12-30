@@ -48,7 +48,7 @@ The run starts by asking the model to box three plain squares. If it can't, imag
 
 ## Run on Colab
 
-Open `region_test/colab.ipynb`, choose a T4 GPU and run all cells. The notebook clones this branch from GitHub, so the branch must be pushed first.
+Open `region_test/colab.ipynb`, choose a T4 GPU and run all cells. The runtime disconnects by itself when the run ends, after saving everything to Google Drive. The notebook clones this branch from GitHub, so the branch must be pushed first.
 
 Colab and the A750 use different 4-bit versions of the model, so don't mix their results in one table.
 
