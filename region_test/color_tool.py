@@ -71,12 +71,8 @@ def color_difference(rgb1, rgb2):
     return ciede2000(srgb_to_lab(rgb1), srgb_to_lab(rgb2))
 
 
-def measure(image, box):
-    """Median RGB of the middle half of a box (x1, y1, x2, y2), or None if it is unusable.
-
-    Using only the middle, and the median, keeps the result right when a box is
-    slightly too large or a small label sits on the region.
-    """
+def middle(image, box):
+    """Pixels (rows, columns, RGB) of the middle half of a box, or None if it is unusable."""
     x1, x2 = sorted((float(box[0]), float(box[2])))
     y1, y2 = sorted((float(box[1]), float(box[3])))
     if x2 <= 0 or y2 <= 0 or x1 >= image.width or y1 >= image.height:
@@ -87,8 +83,19 @@ def measure(image, box):
     top, bottom = int(y1 + (y2 - y1) / 4), int(np.ceil(y2 - (y2 - y1) / 4))
     if right <= left or bottom <= top:
         return None
-    pixels = np.asarray(image.convert("RGB"))[top:bottom, left:right].reshape(-1, 3)
-    return tuple(int(v) for v in np.median(pixels, axis=0))
+    return np.asarray(image.convert("RGB"))[top:bottom, left:right]
+
+
+def measure(image, box):
+    """Median RGB of the middle half of a box (x1, y1, x2, y2), or None if it is unusable.
+
+    Using only the middle, and the median, keeps the result right when a box is
+    slightly too large or a small label sits on the region.
+    """
+    pixels = middle(image, box)
+    if pixels is None:
+        return None
+    return tuple(int(v) for v in np.median(pixels.reshape(-1, 3), axis=0))
 
 
 def describe(rgb1, rgb2):

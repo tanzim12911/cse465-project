@@ -18,6 +18,25 @@ A pair counts only if both images are answered correctly, so always giving the s
 - **Only setup 2 does:** finding regions is the bottleneck. Try a model that locates better.
 - **Neither does:** write the benchmark audit and test-set paper instead.
 
+## Results so far
+
+First run, 2026-12-30 (Qwen2.5-VL-7B, 4-bit, Colab T4, 100 pairs, seed 0): **go**.
+
+| Setup | Pairs right |
+| --- | --- |
+| Model alone | 4% |
+| Model + true-region measurements | 100% |
+| Model finds regions + tool | 70% |
+| Found regions with a fixed cutoff, no model answer | 70% |
+
+The remaining errors come from finding the regions, mostly in the stripes (32%) and checkerboard (72%) scenes: the model tends to box a whole stripe or half of the image. Because a fixed cutoff does as well as the model's own answer, any later method has to be compared with that cutoff.
+
+## Next: finding the regions
+
+`compare_locating.py` compares four ways of finding the regions (listed in `locate.py`) on new images (seed 1). Run it like the first test, for example `python region_test/compare_locating.py`.
+
+How the method will be chosen (fixed before the run): the one with the most pairs right, except that a method needing more model calls must beat a cheaper one by at least 5 points. The choice is then confirmed on seed 2 before it is used on any benchmark.
+
 ## Run on an Intel Arc A750 (Windows)
 
 You need a current Intel graphics driver, Python 3.10+, about 6 GB of disk space, and most of the card's 8 GB free, so close games and other GPU programs.
@@ -48,7 +67,7 @@ The run starts by asking the model to box three plain squares. If it can't, imag
 
 ## Run on Colab
 
-Open `region_test/colab.ipynb`, choose a T4 GPU and run all cells. The runtime disconnects by itself when the run ends, after saving everything to Google Drive. The notebook clones this branch from GitHub, so the branch must be pushed first.
+Open `region_test/colab.ipynb`, choose the test in the first code cell, choose a T4 GPU and run all cells. The runtime disconnects by itself when the run ends, after saving everything to Google Drive. The notebook clones this branch from GitHub, so the branch must be pushed first.
 
 Colab and the A750 use different 4-bit versions of the model, so don't mix their results in one table.
 
@@ -57,6 +76,8 @@ Colab and the A750 use different 4-bit versions of the model, so don't mix their
 - `make_images.py`: generates the image pairs. Run it with `--out some_folder` to look at them.
 - `color_tool.py`: measures a region and describes the result in numbers. It never says "same" or "different".
 - `run_test.py`: runs the three setups.
+- `locate.py`: ways for the model to find the regions.
+- `compare_locating.py`: compares them.
 - `report.py`: scores a results file.
 - `test_region_test.py`: unit tests.
 

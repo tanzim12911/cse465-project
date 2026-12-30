@@ -25,10 +25,9 @@ import urllib.request
 from PIL import Image, ImageDraw
 
 from color_tool import color_difference, describe, measure
+from locate import BOX_FORMAT, parse_boxes, plain_prompt
 from make_images import HEIGHT, KINDS, WIDTH, make_pair
 from report import build_report
-
-BOX_FORMAT = '{{"bbox_2d": [x1, y1, x2, y2], "label": "{}"}}'
 
 
 class ServerModel:
@@ -91,15 +90,6 @@ def question(info, measurement=""):
     )
 
 
-def locate_prompt(kind):
-    noun = KINDS[kind]
-    return (
-        f"Locate the {noun} labeled 1 and the {noun} labeled 2. Each box must cover the whole "
-        f"{noun}, not just its number. Reply with only this JSON list:\n"
-        f"[{BOX_FORMAT.format(1)}, {BOX_FORMAT.format(2)}]"
-    )
-
-
 def parse_answer(text):
     """"A", "B", or None when the reply does not clearly pick one."""
     letters = set(re.findall(r"\(([AB])\)", text))
@@ -107,23 +97,6 @@ def parse_answer(text):
         return letters.pop() if len(letters) == 1 else None
     match = re.match(r"\W*([AB])\s*(?:[).:,*\n]|$)", text)
     return match.group(1) if match else None
-
-
-def parse_boxes(text):
-    """{1: box, 2: box} from the model's JSON, with missing regions left out."""
-    number = r"\s*(-?\d+(?:\.\d+)?)\s*"
-    box_pattern = r"\[" + ",".join([number] * 4) + r"\]"
-    boxes = {}
-    for entry in re.findall(r"\{[^{}]*\}", text):
-        box = re.search(box_pattern, entry)
-        label = re.search(r'"label"\s*:\s*"?[^"\d]*([12])\b', entry)
-        if box and label:
-            boxes.setdefault(int(label.group(1)), [float(v) for v in box.groups()])
-    if not boxes:  # no usable labels: take the boxes in the order asked for
-        found = re.findall(box_pattern, text)
-        if len(found) == 2:
-            boxes = {i: [float(v) for v in box] for i, box in enumerate(found, 1)}
-    return boxes
 
 
 def overlap(box, truth):
@@ -166,7 +139,7 @@ def run_image(model, image, info, version):
     colors = {n: measure(image, truth[n]) for n in (1, 2)}
     result = {"baseline": answer(), "oracle": answer(describe(colors[1], colors[2]))}
 
-    reply = model.ask(image, locate_prompt(info["kind"]), 160)
+    reply = model.ask(image, plain_prompt(KINDS[info["kind"]]), 160)
     boxes = parse_boxes(reply)
     seen = {n: measure(image, boxes[n]) if n in boxes else None for n in (1, 2)}
     if seen[1] and seen[2]:
@@ -183,18 +156,22 @@ def run_image(model, image, info, version):
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__,
+def run_options(description, out, seed):
+    """The command-line options shared by the test scripts."""
+    parser = argparse.ArgumentParser(description=description,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--backend", choices=["server", "transformers"], default="server")
     parser.add_argument("--url", default="http://127.0.0.1:8080", help="llama-server address")
     parser.add_argument("--model", default="7b", help="model for --backend transformers")
     parser.add_argument("--pairs", type=int, default=100)
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--out", default="results/region_test")
+    parser.add_argument("--seed", type=int, default=seed)
+    parser.add_argument("--out", default=out)
     parser.add_argument("--check-only", action="store_true", help="only check the model's vision")
-    args = parser.parse_args()
+    return parser
 
+
+def run(args, run_one, build_report):
+    """Check the model, then save run_one(model, image, info, version) for every image."""
     model = ServerModel(args.url) if args.backend == "server" else TransformersModel(args.model)
     print(f"Model: {model.name}")
     if not check_vision(model):
@@ -227,7 +204,7 @@ def main():
     with open(results_path, "a", encoding="utf-8") as f:
         for count, (index, version) in enumerate(todo, 1):
             images, info = make_pair(index, args.seed)
-            f.write(json.dumps(run_image(model, images[version], info, version)) + "\n")
+            f.write(json.dumps(run_one(model, images[version], info, version)) + "\n")
             f.flush()
             per_image = (time.time() - start) / count
             if count == 1 or count % 10 == 0 or count == len(todo):
@@ -241,4 +218,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run(run_options(__doc__, "results/region_test", seed=0).parse_args(), run_image, build_report)

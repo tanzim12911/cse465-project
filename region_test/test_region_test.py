@@ -7,6 +7,7 @@ import unittest
 
 import numpy as np
 
+import locate
 import report
 import run_test
 from color_tool import ciede2000, color_difference, lab_to_srgb, measure, srgb_to_lab
@@ -90,9 +91,67 @@ class Parsing(unittest.TestCase):
 
     def test_boxes(self):
         reply = '```json\n[{"bbox_2d": [1, 2, 3, 4], "label": "2"}, {"bbox_2d": [5, 6.5, 7, 8], "label": "bar 1"}]\n```'
-        self.assertEqual(run_test.parse_boxes(reply), {2: [1, 2, 3, 4], 1: [5, 6.5, 7, 8]})
-        self.assertEqual(run_test.parse_boxes("[1,2,3,4] and [5,6,7,8]"), {1: [1, 2, 3, 4], 2: [5, 6, 7, 8]})
-        self.assertEqual(run_test.parse_boxes("I cannot see them."), {})
+        self.assertEqual(locate.parse_boxes(reply), {2: [1, 2, 3, 4], 1: [5, 6.5, 7, 8]})
+        self.assertEqual(locate.parse_boxes("[1,2,3,4] and [5,6,7,8]"), {1: [1, 2, 3, 4], 2: [5, 6, 7, 8]})
+        self.assertEqual(locate.parse_boxes("I cannot see them."), {})
+
+
+class LocatingModel:
+    """Gives the `first` boxes (default: half of the image each), and the truth in a crop."""
+
+    def __init__(self, image, info, first=None):
+        self.image, self.info, self.calls = image, info, 0
+        self.first = first or {
+            n: [0, 0, WIDTH // 2, HEIGHT] if b[0] < WIDTH // 2 else [WIDTH // 2, 0, WIDTH, HEIGHT]
+            for n, b in info["regions"].items()}
+
+    def ask(self, image, prompt, max_tokens):
+        self.calls += 1
+        boxes = self.first
+        if image is not self.image:  # an enlarged crop: answer in the crop's own pixels
+            n = 1 if "labeled 1" in prompt else 2
+            _, back = locate.enlarged_crop(self.image, self.first[n])
+            (left, top, _, _), (right, bottom, _, _) = back([0, 0, 0, 0]), back([1, 1, 0, 0])
+            boxes = {n: [(v - o) / f for v, o, f in zip(
+                self.info["regions"][n], (left, top) * 2, (right - left, bottom - top) * 2)]}
+        return json.dumps([{"bbox_2d": list(b), "label": str(n)} for n, b in boxes.items()])
+
+
+class Locating(unittest.TestCase):
+    def test_true_regions_have_one_color_and_half_images_do_not(self):
+        for images, info in PAIRS:
+            for n in (1, 2):
+                self.assertGreater(locate.one_color_share(images["diff"], info["regions"][n]), locate.ONE_COLOR)
+            if info["kind"] == "contrast":
+                self.assertLess(locate.one_color_share(images["diff"], (0, 0, WIDTH, HEIGHT)), 0.9)
+        self.assertEqual(locate.one_color_share(images["diff"], (5, 5, 5, 5)), 0)
+
+    def test_enlarged_crop(self):
+        image = PAIRS[0][0]["same"]
+        for box in ((0, 0, 518, 784), (0, 490, 945, 620), (500, 300, 512, 310), (900, 700, 1200, 900)):
+            crop, back = locate.enlarged_crop(image, box)
+            self.assertEqual((crop.width % 28, crop.height % 28), (0, 0))
+            tokens = crop.width * crop.height / 28 ** 2
+            self.assertTrue(locate.MIN_IMAGE_TOKENS <= tokens <= 1280, tokens)  # 1280: limit in config.py
+            left, top, right, bottom = back([0, 0, *crop.size])
+            self.assertTrue(0 <= left <= box[0] and 0 <= top <= box[1])
+            self.assertTrue(min(box[2], WIDTH) <= right + 1e-6 <= WIDTH + 1e-3)
+            self.assertTrue(min(box[3], HEIGHT) <= bottom + 1e-6 <= HEIGHT + 1e-3)
+        self.assertEqual(locate.enlarged_crop(image, (WIDTH + 400, 0, WIDTH + 500, 50)), (None, None))
+
+    def test_second_look_fixes_large_boxes(self):
+        for images, info in (p for p in PAIRS if p[1]["kind"] == "contrast"):
+            image = images["diff"]
+            boxes = locate.zoomed_all(LocatingModel(image, info), image, "patch")
+            for n in (1, 2):
+                self.assertGreater(run_test.overlap(boxes[n], info["regions"][n]), 0.95)
+
+    def test_only_doubtful_boxes_get_a_second_look(self):
+        images, info = PAIRS[0]
+        for boxes, looks in ((info["regions"], 0), ({**info["regions"], 1: [0, 0, WIDTH, HEIGHT]}, 1)):
+            model = LocatingModel(images["diff"], info, first=boxes)
+            locate.zoomed(model, images["diff"], "patch")
+            self.assertEqual(model.calls, 1 + looks)
 
 
 class StubModel:

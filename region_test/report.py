@@ -46,13 +46,23 @@ def decide(self_gain, oracle_gain):
     return "NO GO: measuring does not help enough. Write the benchmark audit and test-set paper."
 
 
-def build_report(path):
-    with open(path, encoding="utf-8") as f:
-        rows = [json.loads(line) for line in f]
+def load_pairs(path):
+    """Complete pairs as {"same": row, "diff": row}."""
     pairs = {}
-    for row in rows:
-        pairs.setdefault(row["pair"], {})[row["version"]] = row
-    pairs = [p for p in pairs.values() if len(p) == 2]
+    with open(path, encoding="utf-8") as f:
+        for row in map(json.loads, f):
+            pairs.setdefault(row["pair"], {})[row["version"]] = row
+    return [p for p in pairs.values() if len(p) == 2]
+
+
+def right_by_cutoff(pair, difference_of):
+    """Does calling a measured difference below 1 "same" get both images of a pair right?"""
+    return all(difference_of(row) is not None and (difference_of(row) < 1) == (version == "same")
+               for version, row in pair.items())
+
+
+def build_report(path):
+    pairs = load_pairs(path)
     if not pairs:
         return "No complete pairs yet."
     n = len(pairs)
@@ -70,9 +80,7 @@ def build_report(path):
         lines.append(f"{name:<34}{100 * right[setup].mean():>11.1f}%  "
                      f"{f'{100 * low:.0f}-{100 * high:.0f}%':<12}{each[0]:>5.0f}%{each[1]:>5.0f}%")
     # What the located measurements would score with no model reading them.
-    by_tool = [all(v["measured_difference"] is not None
-                   and (v["measured_difference"] < 1) == (name == "same")
-                   for name, v in p.items()) for p in pairs]
+    by_tool = [right_by_cutoff(p, lambda row: row["measured_difference"]) for p in pairs]
     lines.append(f"{'(found regions, fixed cutoff)':<34}{100 * np.mean(by_tool):>11.1f}%")
 
     lines += ["", f"{'Pairs right by image type':<34}" + "".join(f"{k:>10}" for k in kinds)]
