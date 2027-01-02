@@ -52,6 +52,17 @@ The rule set before that run (a method needing more calls must win by 5 points) 
 python region_test/compare_locating.py --methods clear,zoomed_all --seed 2 --pairs 200 --out results/locating_final
 ```
 
+Result (Colab T4, 2027-01-02): **`zoomed_all` is the chosen method.** It wins by 9.5 points (95% range 6 to 14, p = 2e-5).
+
+| Method | Pairs right | 95% range | Contrast | Gradient | Checkerboard | Stripes |
+| --- | --- | --- | --- | --- | --- | --- |
+| clear | 85.5% | 80-90% | 96% | 100% | 84% | 62% |
+| zoomed_all | 95.0% | 91-97% | 98% | 100% | 96% | 86% |
+
+Every reply was readable. In 3 of the 190 pairs `zoomed_all` got right, one box was on the wrong area and the answer was right by luck, so 93.5% is the stricter score. All 10 wrong pairs failed on the image with identical regions, where a misplaced box makes them look different.
+
+The method is now frozen: it should not be changed after looking at ColorBench results.
+
 ## Run on an Intel Arc A750 (Windows)
 
 You need a current Intel graphics driver, Python 3.10+, about 6 GB of disk space, and most of the card's 8 GB free, so close games and other GPU programs.
