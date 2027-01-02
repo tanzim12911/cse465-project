@@ -18,7 +18,7 @@ MIN_PAIRS = 80    # fewer than this cannot reliably show a gain of that size
 def wilson(successes, n, z=1.96):
     p, center = successes / n, successes / n + z * z / (2 * n)
     spread = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
-    return (center - spread) / (1 + z * z / n), (center + spread) / (1 + z * z / n)
+    return max(0.0, (center - spread) / (1 + z * z / n)), min(1.0, (center + spread) / (1 + z * z / n))
 
 
 def mcnemar(before, after):

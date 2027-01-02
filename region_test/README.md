@@ -84,6 +84,35 @@ The method is now frozen: it should not be changed after looking at ColorBench r
 
 **Rule for ColorBench, fixed in advance:** the method is a success if the tool beats both the model with the hint and always "same", each with p < 0.05.
 
+### Result (Colab T4, 2027-01-02)
+
+Practice passed: the tool got 85% of the 40 pairs right, the model with the hint 0%.
+
+**On ColorBench the success rule was not met.** The tool clearly beats the same model without it, but not always "same".
+
+| Setup | Right | Correct answer is "same" (54) | Other answer (39) |
+| --- | --- | --- | --- |
+| Model alone | 37.6% | 50.0% | 20.5% |
+| Model + hint | 40.9% | 53.7% | 23.1% |
+| Model + tool | **62.4%** | 57.4% | 69.2% |
+| Fixed cutoff | 59.1% | 57.4% | 61.5% |
+| Always "same" | 58.1% | 100% | 0% |
+
+- Tool against model + hint: +21.5 points (95% range 9 to 34, p = 0.002).
+- Tool against always "same": +4.3 points (95% range -11 to 19, p = 0.67).
+
+Two further analyses were chosen after seeing the result, so they are exploratory:
+
+- The average of the two right-hand columns is 63.3% with the tool (95% range 53 to 73), 38.4% for the model with the hint, and 50% for always "same".
+- The circle and bar questions form 20 matched pairs. The tool gets both questions right in 9 of them, every setup without measurements in none (p = 0.004).
+
+Where the 35 errors come from:
+
+- **26 from the regions.** Small objects on a large background got a box around the whole background (pills, plus signs, stripes), some boxes only held the printed letter, sometimes only one of two regions was named, and on 7 circle questions the gradient next to a circle was boxed.
+- **9 from the cutoff.** In 7 bars the color really changes, but only by 1.4 to 2.0, below the 2.5 cutoff that was chosen for textured surfaces. Two photos measured 2.6 and 3.4 although the answer is "same". One cutoff does not fit both flat and textured areas.
+
+ColorBench has now been used. Changes made in response to these errors have to be developed on practice images and tested on new data. A second ColorBench run must be reported as a second run.
+
 What to keep in mind when reading the result:
 
 - The method was designed knowing ColorBench's questions, images and correct answers, and the practice questions imitate their format. The settings (2.5 cutoff, 15% margin, wording of the report) were chosen on practice images only, and this method had not been run on ColorBench before. An earlier pixel check had: with regions placed by hand-written rules, pixel colors separated all 71 template questions, so it was known that measuring can work there.
