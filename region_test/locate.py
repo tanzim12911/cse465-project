@@ -22,11 +22,14 @@ MIN_IMAGE_TOKENS = 1024  # Qwen2.5-VL boxes regions badly below this; one token 
 
 
 def parse_boxes(text):
-    """{1: box, 2: box} from the model's JSON, with missing regions left out."""
-    number = r"\s*(-?\d+(?:\.\d+)?)\s*"
-    box_pattern = r"\[" + ",".join([number] * 4) + r"\]"
+    """{1: box, 2: box} from the model's JSON, with missing regions left out.
+
+    The JSON is often slightly off, such as [50, 304, 214, 712, "1"], so only the four
+    numbers after each bracket and the labels are read.
+    """
+    box_pattern = r"\[" + ",".join([r"\s*(-?\d+(?:\.\d+)?)\s*"] * 4) + r"[,\]]"
     boxes = {}
-    for entry in re.findall(r"\{[^{}]*\}", text):
+    for entry in re.findall(r"\{[^{}]*", text):
         box = re.search(box_pattern, entry)
         label = re.search(r'"label"\s*:\s*"?[^"\d]*([12])\b', entry)
         if box and label:

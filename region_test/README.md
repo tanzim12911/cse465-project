@@ -31,11 +31,26 @@ First run, 2026-12-30 (Qwen2.5-VL-7B, 4-bit, Colab T4, 100 pairs, seed 0): **go*
 
 The remaining errors come from finding the regions, mostly in the stripes (32%) and checkerboard (72%) scenes: the model tends to box a whole stripe or half of the image. Because a fixed cutoff does as well as the model's own answer, any later method has to be compared with that cutoff.
 
-## Next: finding the regions
+## Finding the regions
 
-`compare_locating.py` compares four ways of finding the regions (listed in `locate.py`) on new images (seed 1). Run it like the first test, for example `python region_test/compare_locating.py`.
+`compare_locating.py` compares ways of finding the regions (listed in `locate.py`). First comparison (Colab T4, 100 new pairs, seed 1):
 
-How the method will be chosen (fixed before the run): the one with the most pairs right, except that a method needing more model calls must beat a cheaper one by at least 5 points. The choice is then confirmed on seed 2 before it is used on any benchmark.
+| Method | Pairs right | Model calls per image |
+| --- | --- | --- |
+| plain (original wording) | 73% | 1.0 |
+| clear (better wording) | 81% | 1.0 |
+| zoomed (second look at doubtful boxes) | 83% | 1.3 |
+| zoomed_all (second look at every box) | 86% | 2.9 |
+
+These scores are slightly too low. Replies such as `[50, 304, 214, 712, "1"]` were wrongly read as "no boxes", which cost `plain` 1 pair and the other methods up to 6 pairs each. That is fixed, and raw replies are now saved. In the first go/no-go run the same bug cost one pair: the fixed-cutoff score is 71%, not 70%.
+
+The rule set before that run (a method needing more calls must win by 5 points) left `clear` and `zoomed_all` open: `zoomed_all` beats `clear` by exactly 5 points but `zoomed` by only 3.
+
+**Deciding run, rule fixed in advance:** `clear` against `zoomed_all` on 200 new pairs (seed 2). `zoomed_all` is used if it beats `clear` by at least 5 points, otherwise `clear`.
+
+```
+python region_test/compare_locating.py --methods clear,zoomed_all --seed 2 --pairs 200 --out results/locating_final
+```
 
 ## Run on an Intel Arc A750 (Windows)
 

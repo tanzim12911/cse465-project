@@ -170,7 +170,7 @@ def run_options(description, out, seed):
     return parser
 
 
-def run(args, run_one, build_report):
+def run(args, run_one, build_report, extra_settings=None):
     """Check the model, then save run_one(model, image, info, version) for every image."""
     model = ServerModel(args.url) if args.backend == "server" else TransformersModel(args.model)
     print(f"Model: {model.name}")
@@ -181,7 +181,8 @@ def run(args, run_one, build_report):
         return
 
     os.makedirs(args.out, exist_ok=True)
-    settings = {"model": model.name, "backend": args.backend, "seed": args.seed}
+    settings = {"model": model.name, "backend": args.backend, "seed": args.seed,
+                **(extra_settings or {})}
     settings_path = os.path.join(args.out, "settings.json")
     if os.path.exists(settings_path):
         with open(settings_path, encoding="utf-8") as f:

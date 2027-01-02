@@ -94,6 +94,10 @@ class Parsing(unittest.TestCase):
         self.assertEqual(locate.parse_boxes(reply), {2: [1, 2, 3, 4], 1: [5, 6.5, 7, 8]})
         self.assertEqual(locate.parse_boxes("[1,2,3,4] and [5,6,7,8]"), {1: [1, 2, 3, 4], 2: [5, 6, 7, 8]})
         self.assertEqual(locate.parse_boxes("I cannot see them."), {})
+        # A real reply from the first run, which used to be read as "no boxes".
+        reply = ('```json\n[\n    {"bbox_2d": [50, 304, 214, 712, "1"],\n    "label": "1"},\n'
+                 '    {"bbox_2d": [812, 279, 1006, 686, "2"],\n    "label": "2"}\n]\n```')
+        self.assertEqual(locate.parse_boxes(reply), {1: [50, 304, 214, 712], 2: [812, 279, 1006, 686]})
 
 
 class LocatingModel:
