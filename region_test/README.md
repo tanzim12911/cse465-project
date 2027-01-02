@@ -86,7 +86,7 @@ The method is now frozen: it should not be changed after looking at ColorBench r
 
 What to keep in mind when reading the result:
 
-- The method was designed knowing ColorBench's questions, images and correct answers, and the practice questions imitate their format. The settings (2.5 cutoff, 15% margin, wording of the report) were chosen on practice images only, and nothing was run on ColorBench before.
+- The method was designed knowing ColorBench's questions, images and correct answers, and the practice questions imitate their format. The settings (2.5 cutoff, 15% margin, wording of the report) were chosen on practice images only, and this method had not been run on ColorBench before. An earlier pixel check had: with regions placed by hand-written rules, pixel colors separated all 71 template questions, so it was known that measuring can work there.
 - 93 questions reliably show only gains of about 20 points.
 - 71 of the 93 questions follow three templates. The report lists them separately from the 22 classic illusions.
 - 21 of the 30 photos are also in RCID, 20 of them with the opposite label, because RCID records what people see and ColorBench what the pixels are. They are listed separately too.
