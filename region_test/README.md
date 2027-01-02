@@ -63,6 +63,34 @@ Every reply was readable. In 3 of the 190 pairs `zoomed_all` got right, one box 
 
 The method is now frozen: it should not be changed after looking at ColorBench results.
 
+## ColorBench Color Illusion
+
+`colorbench.py` runs the method on ColorBench's 93 Color Illusion questions. Unlike our own images, most of these have no numbered regions, so the model gets the question and decides itself what to measure:
+
+1. It names and boxes every area that matters for the question.
+2. It looks again at an enlarged crop around each box, as in `zoomed_all`.
+3. The tool measures each area. If there is only one, such as a bar, it measures five points along it. It reports the colors, whether they differ by more than the measurement error, and which is lightest and darkest.
+4. The model answers with this report in the prompt.
+
+| Setup | What it is |
+| --- | --- |
+| Model alone | ColorBench's own prompt |
+| Model + hint | Also told to judge the actual pixel colors |
+| Model + tool | Also given the measurements |
+| Fixed cutoff | No model answer: a difference below 2.5 means "same". Falls back on the model with the hint if there is nothing to compare |
+| Always "same" | Scores 54 of 93 (58.1%), as much as the best model in the ColorBench paper |
+
+**Practice first.** The run starts with 40 new pairs of questions about generated images in the same format (`make_questions.py`, seed 4): marked textured surfaces, rows of shapes, single bars, and pairs of objects. ColorBench is only used if the tool gets at least 50% of these pairs right and 20 points more than the model with the hint. This matters because ColorBench can be tested fairly only once.
+
+**Rule for ColorBench, fixed in advance:** the method is a success if the tool beats both the model with the hint and always "same", each with p < 0.05.
+
+What to keep in mind when reading the result:
+
+- The method was designed knowing ColorBench's questions, images and correct answers, and the practice questions imitate their format. The settings (2.5 cutoff, 15% margin, wording of the report) were chosen on practice images only, and nothing was run on ColorBench before.
+- 93 questions reliably show only gains of about 20 points.
+- 71 of the 93 questions follow three templates. The report lists them separately from the 22 classic illusions.
+- 21 of the 30 photos are also in RCID, 20 of them with the opposite label, because RCID records what people see and ColorBench what the pixels are. They are listed separately too.
+
 ## Run on an Intel Arc A750 (Windows)
 
 You need a current Intel graphics driver, Python 3.10+, about 6 GB of disk space, and most of the card's 8 GB free, so close games and other GPU programs.
@@ -104,6 +132,8 @@ Colab and the A750 use different 4-bit versions of the model, so don't mix their
 - `run_test.py`: runs the three setups.
 - `locate.py`: ways for the model to find the regions.
 - `compare_locating.py`: compares them.
+- `colorbench.py`: runs the method on ColorBench, after practice questions.
+- `make_questions.py`: generates the practice questions. Run it with `--out some_folder` to look at them.
 - `report.py`: scores a results file.
 - `test_region_test.py`: unit tests.
 

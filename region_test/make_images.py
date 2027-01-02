@@ -25,16 +25,16 @@ CONTEXT = 28            # lightness gap between the regions and their surroundin
 DIFFERENCE = (4.0, 12.0)  # CIEDE2000 range for "diff" images
 
 
-def _displayable(lab):
+def displayable(lab):
     rgb = lab_to_srgb(lab)
     return rgb.min() >= 0 and rgb.max() <= 255
 
 
-def _rgb(lab):
+def to_rgb(lab):
     return tuple(int(v) for v in np.rint(lab_to_srgb(lab)))
 
 
-def _pick_colors(rng, dark_side):
+def pick_colors(rng, dark_side):
     """Region color, plus the changed color of region 2.
 
     A region in dark surroundings looks lighter than it is, so region 2 is really
@@ -46,10 +46,10 @@ def _pick_colors(rng, dark_side):
         target = rng.uniform(*DIFFERENCE)
         sign = -1 if dark_side == 2 else 1
         changed = base.copy()
-        while color_difference(_rgb(base), _rgb(changed)) < target:
+        while color_difference(to_rgb(base), to_rgb(changed)) < target:
             changed[0] += sign * 0.25
         around = [base + [d, 0, 0] for d in (-CONTEXT - 4, CONTEXT + 4)]
-        if all(_displayable(c) for c in (base, changed, *around)):
+        if all(displayable(c) for c in (base, changed, *around)):
             return base, changed
 
 
@@ -154,21 +154,21 @@ def make_pair(index, seed=0):
     kinds = list(KINDS)
     kind = kinds[index % len(kinds)]
     dark_side = 1 + int(rng.integers(2))
-    base, changed = _pick_colors(rng, dark_side)
+    base, changed = pick_colors(rng, dark_side)
     lab, regions, shape = _scene(rng, kind, base, dark_side)
     background = np.clip(np.rint(lab_to_srgb(lab)), 0, 255).astype(np.uint8)
     label_color = (0, 0, 0) if base[0] > 55 else (255, 255, 255)
 
     images, colors = {}, {}
     for version, second in (("same", base), ("diff", changed)):
-        colors[version] = {1: _rgb(base), 2: _rgb(second)}
+        colors[version] = {1: to_rgb(base), 2: to_rgb(second)}
         images[version] = _paint(background, regions, shape, colors[version], label_color)
     return images, {
         "pair": index,
         "kind": kind,
         "regions": regions,
         "colors": colors,
-        "difference": color_difference(_rgb(base), _rgb(changed)),
+        "difference": color_difference(to_rgb(base), to_rgb(changed)),
         # Alternate which option letter means "same", within every kind.
         "same_is_a": (index // len(kinds)) % 2 == 0,
     }

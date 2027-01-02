@@ -1,8 +1,11 @@
 """Measure the color of image regions and compare them.
 
-The tool reports numbers only. It never says "same" or "different", so the
-model still has to read the measurement and decide.
+describe() reports numbers only, so the model has to decide what they mean. describe_all()
+also states whether the colors differ, because on practice questions the model often
+ignored bare numbers that contradicted what it saw.
 """
+
+from itertools import combinations
 
 import numpy as np
 
@@ -71,31 +74,69 @@ def color_difference(rgb1, rgb2):
     return ciede2000(srgb_to_lab(rgb1), srgb_to_lab(rgb2))
 
 
-def middle(image, box):
-    """Pixels (rows, columns, RGB) of the middle half of a box, or None if it is unusable."""
+def middle(image, box, margin=0.25):
+    """Pixels (rows, columns, RGB) of a box without its margins, or None if it is unusable."""
     x1, x2 = sorted((float(box[0]), float(box[2])))
     y1, y2 = sorted((float(box[1]), float(box[3])))
     if x2 <= 0 or y2 <= 0 or x1 >= image.width or y1 >= image.height:
         return None
     x1, x2 = max(x1, 0), min(x2, image.width)
     y1, y2 = max(y1, 0), min(y2, image.height)
-    left, right = int(x1 + (x2 - x1) / 4), int(np.ceil(x2 - (x2 - x1) / 4))
-    top, bottom = int(y1 + (y2 - y1) / 4), int(np.ceil(y2 - (y2 - y1) / 4))
+    left, right = int(x1 + (x2 - x1) * margin), int(np.ceil(x2 - (x2 - x1) * margin))
+    top, bottom = int(y1 + (y2 - y1) * margin), int(np.ceil(y2 - (y2 - y1) * margin))
     if right <= left or bottom <= top:
         return None
     return np.asarray(image.convert("RGB"))[top:bottom, left:right]
 
 
-def measure(image, box):
-    """Median RGB of the middle half of a box (x1, y1, x2, y2), or None if it is unusable.
+def measure(image, box, margin=0.25):
+    """Median RGB of a box (x1, y1, x2, y2) without its margins, or None if it is unusable.
 
-    Using only the middle, and the median, keeps the result right when a box is
+    Leaving out the margins, and using the median, keeps the result right when a box is
     slightly too large or a small label sits on the region.
     """
-    pixels = middle(image, box)
+    pixels = middle(image, box, margin)
     if pixels is None:
         return None
     return tuple(int(v) for v in np.median(pixels.reshape(-1, 3), axis=0))
+
+
+def measure_along(image, box, margin=0.25, parts=5):
+    """Colors of equal parts of a box along its longer side, or None if it is unusable."""
+    x1, x2 = sorted((box[0], box[2]))
+    y1, y2 = sorted((box[1], box[3]))
+    steps = [i / parts for i in range(parts + 1)]
+    if x2 - x1 >= y2 - y1:
+        pieces = [(x1 + a * (x2 - x1), y1, x1 + b * (x2 - x1), y2) for a, b in zip(steps, steps[1:])]
+    else:
+        pieces = [(x1, y1 + a * (y2 - y1), x2, y1 + b * (y2 - y1)) for a, b in zip(steps, steps[1:])]
+    colors = [measure(image, piece, margin) for piece in pieces]
+    return None if None in colors else colors
+
+
+def largest_difference(colors):
+    """The largest CIEDE2000 difference between any two of the colors."""
+    return max(color_difference(a, b) for a, b in combinations(colors, 2))
+
+
+def describe_all(measured, error, whole=None):
+    """The text the model is shown for any number of (name, RGB) measurements.
+
+    `whole` is the name of the region if all of them were taken along a single one.
+    """
+    light = {name: srgb_to_lab(rgb)[0] for name, rgb in measured}
+    lines = [f"{name}: RGB {tuple(rgb)}, lightness {light[name]:.1f}" for name, rgb in measured]
+    difference = largest_difference([rgb for _, rgb in measured])
+    if whole:
+        result = f"{whole} has one uniform color." if difference < error else (
+            f"{whole} does not have one uniform color: it changes along its length.")
+    else:
+        result = "these colors are the same." if difference < error else (
+            f"these colors are different. The lightest is {max(light, key=light.get)} and the "
+            f"darkest is {min(light, key=light.get)}.")
+    return ("A color measurement tool read the pixels of the image:\n" + "\n".join(lines) + "\n"
+            f"Largest color difference between these (CIEDE2000): {difference:.1f}. "
+            f"The measurement error is {error}, so {result}")
 
 
 def describe(rgb1, rgb2):

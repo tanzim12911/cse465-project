@@ -1,17 +1,22 @@
 """Run with: python region_test/test_region_test.py"""
 
+import contextlib
+import io
 import json
 import os
+import re
 import tempfile
 import unittest
 
 import numpy as np
 
+import colorbench
 import locate
 import report
 import run_test
-from color_tool import ciede2000, color_difference, lab_to_srgb, measure, srgb_to_lab
+from color_tool import ciede2000, color_difference, describe_all, lab_to_srgb, measure, srgb_to_lab
 from make_images import HEIGHT, WIDTH, make_pair
+from make_questions import make_question_pair
 
 PAIRS = [make_pair(i) for i in range(40)]
 
@@ -198,6 +203,116 @@ class WholeRun(unittest.TestCase):
         self.assertTrue(report.decide(10, 10).startswith("NO GO"))
         before, after = np.zeros(10, bool), np.ones(10, bool)
         self.assertAlmostEqual(report.mcnemar(before, after), 2 / 1024)
+
+
+QUESTIONS = [make_question_pair(i, seed=9) for i in range(16)]
+
+
+class QuestionModel:
+    """Boxes the true regions, and answers "same" unless the tool reports a difference."""
+
+    def __init__(self, q, finds=True):
+        self.q, self.finds = q, finds
+        self.names = [f"thing {i}" for i in range(1, len(q["regions"]) + 1)]
+        self.view, self.view_back = locate.full_view(q["image"])
+
+    def boxes(self, names, back):
+        (left, top, _, _), (right, bottom, _, _) = back([0, 0, 0, 0]), back([1, 1, 0, 0])
+        return json.dumps([{"bbox_2d": [(v - o) / f for v, o, f in zip(
+            self.q["regions"][self.names.index(n)], (left, top) * 2, (right - left, bottom - top) * 2)],
+            "label": n} for n in names])
+
+    def ask(self, image, prompt, max_tokens):
+        if prompt.startswith("A color meter"):
+            return self.boxes(self.names, self.view_back) if self.finds else "I see no such areas."
+        if prompt.startswith("Locate this area: "):
+            name = re.match(r"Locate this area: (.+?)\.", prompt).group(1)
+            _, back = locate.enlarged_crop(self.q["image"], self.q["regions"][self.names.index(name)])
+            return self.boxes([name], back)
+        same = colorbench.same_option(self.q["question"], self.q["choices"])
+        found = re.search(r"\(CIEDE2000\): (\d+\.\d)", prompt)
+        return f"({same if not found or float(found.group(1)) < 2.5 else self.q['answer']})"
+
+
+class Questions(unittest.TestCase):
+    def test_report_for_the_model(self):
+        text = describe_all([("left", (90, 90, 90)), ("right", (120, 120, 120))], error=2.5)
+        self.assertIn("left: RGB (90, 90, 90), lightness 38.", text)
+        self.assertIn("are different. The lightest is right and the darkest is left.", text)
+        text = describe_all([("left", (90, 90, 90)), ("right", (91, 90, 90))], error=2.5)
+        self.assertTrue(text.endswith("so these colors are the same."), text)
+        parts = [("bar, part 1 of 2", (90, 90, 90)), ("bar, part 2 of 2", (120, 120, 120))]
+        self.assertIn("so bar does not have one uniform color", describe_all(parts, 2.5, "bar"))
+        self.assertIn("so bar has one uniform color", describe_all(parts, 50, "bar"))
+
+    def test_repeated_names_are_numbered(self):
+        reply = ('[{"bbox_2d": [1, 2, 3, 4], "label": "pill"}, {"bbox_2d": [5, 6, 7, 8], "label": "pill"}, '
+                 '{"bbox_2d": [5, 6, 7, 9, "x"], "label": "hand"}]')
+        self.assertEqual(locate.parse_named_boxes(reply),
+                         [("pill (1)", [1, 2, 3, 4]), ("pill (2)", [5, 6, 7, 8]), ("hand", [5, 6, 7, 9])])
+
+    def test_measuring_the_true_regions_gives_the_right_answer(self):
+        for pair in QUESTIONS:
+            for version, q in pair.items():
+                self.assertEqual(colorbench.same_option(q["question"], q["choices"]) == q["answer"],
+                                 version == "same", q["question"])
+                colors = [c for _, c in colorbench.measure_regions(
+                    q["image"], [(str(i), box) for i, box in enumerate(q["regions"])])]
+                self.assertEqual(colorbench.cutoff_answer(q["question"], q["choices"], colors), q["answer"])
+
+    def test_pairs_differ_only_in_the_image(self):
+        for index, pair in enumerate(QUESTIONS):
+            same, diff = pair["same"], pair["diff"]
+            self.assertEqual((same["question"], same["choices"]), (diff["question"], diff["choices"]))
+            self.assertNotEqual(same["image"].tobytes(), diff["image"].tobytes())
+            self.assertEqual(make_question_pair(index, seed=9)["diff"]["image"].tobytes(), diff["image"].tobytes())
+
+    def test_options_in_colorbench_wording(self):
+        dark, light = (90, 90, 90), (120, 120, 120)
+        for question, choices, colors, same, answer in [
+            ("Does the color A and color B have the same color?", ["Hard to tell", "Yes", "No"], [dark, light], "B", "C"),
+            ("Which circles has the darkest color?", ["All the same", "1", "2", "3"], [light, light, dark], "A", "D"),
+            ("Do the tiles a and b have the same color?",
+             ["Yes", "No, tile b is darker", "Hard to tell without more context", "No, tile a is darker"], [dark, light], "A", "D"),
+            ("Between the stripes labeled a and b, which has the lighter color?",
+             ["Stripes labeled b", "Cannot tell from the image", "Stripes labeled a", "Both are of the same color"], [dark, light], "D", "A"),
+            ("Do the two pills have different colors?", ["Yes", "Cannot tell from this image", "No"], [dark, light], "C", "A"),
+            ("How many pale yellow regions are in this image?", ["None", "Three"], [dark, light], None, None),
+        ]:
+            self.assertEqual(colorbench.same_option(question, choices), same, question)
+            self.assertEqual(colorbench.cutoff_answer(question, choices, colors), answer, question)
+            self.assertEqual(colorbench.cutoff_answer(question, choices, [dark, dark]), same, question)
+            self.assertIsNone(colorbench.cutoff_answer(question, choices, None))
+
+    def test_boxes_are_mapped_back_to_the_image(self):
+        for q in (pair["diff"] for pair in QUESTIONS[:8]):
+            found = locate.find_for_question(QuestionModel(q), q["image"], q["question"])
+            self.assertEqual(len(found), len(q["regions"]))
+            for (_, box), truth in zip(found, q["regions"]):
+                self.assertGreater(run_test.overlap(box, truth), 0.95)
+
+    def run_practice(self, finds):
+        with tempfile.TemporaryDirectory() as folder:
+            tasks = [({"pair": q["pair"], "version": v}, lambda q=q: colorbench.answer_question(QuestionModel(q, finds), q))
+                     for pair in QUESTIONS[:8] for v, q in pair.items()]
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                run_test.run_tasks(folder, {"a": 1}, tasks[:5])
+                path = run_test.run_tasks(folder, {"a": 1}, tasks)  # continues after the first five
+            self.assertIn("5 images already done, 11 to go", out.getvalue())
+            return colorbench.practice_report(path), colorbench.colorbench_report(path)
+
+    def test_whole_run(self):
+        (text, passed), full = self.run_practice(finds=True)
+        self.assertTrue(passed)
+        self.assertRegex(text, r"Model \+ tool +100\.0%")
+        self.assertRegex(text, r"Model \+ hint +0\.0%")
+        self.assertRegex(full, r"Always \"same\" +50\.0% .* 100\.0% +0\.0%")
+
+    def test_stops_when_the_tool_does_not_help(self):
+        (text, passed), full = self.run_practice(finds=False)
+        self.assertFalse(passed)
+        self.assertIn("STOPPED", text)
+        self.assertIn("nothing to compare: 16", full)
 
 
 if __name__ == "__main__":

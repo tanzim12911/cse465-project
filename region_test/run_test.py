@@ -21,6 +21,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from functools import partial
 
 from PIL import Image, ImageDraw
 
@@ -90,12 +91,12 @@ def question(info, measurement=""):
     )
 
 
-def parse_answer(text):
-    """"A", "B", or None when the reply does not clearly pick one."""
-    letters = set(re.findall(r"\(([AB])\)", text))
+def parse_answer(text, options="AB"):
+    """The option letter, or None when the reply does not clearly pick one."""
+    letters = set(re.findall(rf"\(([{options}])\)", text))
     if letters:
         return letters.pop() if len(letters) == 1 else None
-    match = re.match(r"\W*([AB])\s*(?:[).:,*\n]|$)", text)
+    match = re.match(rf"\W*([{options}])\s*(?:[).:,*\n]|$)", text)
     return match.group(1) if match else None
 
 
@@ -170,52 +171,73 @@ def run_options(description, out, seed):
     return parser
 
 
-def run(args, run_one, build_report, extra_settings=None):
-    """Check the model, then save run_one(model, image, info, version) for every image."""
+def open_model(args):
+    """The model, once it has shown that it can see."""
     model = ServerModel(args.url) if args.backend == "server" else TransformersModel(args.model)
     print(f"Model: {model.name}")
     if not check_vision(model):
         sys.exit("The model could not find plain colored squares, so results would mean nothing. "
                  "See 'If the vision check fails' in region_test/README.md.")
-    if args.check_only:
-        return
+    return model
 
-    os.makedirs(args.out, exist_ok=True)
-    settings = {"model": model.name, "backend": args.backend, "seed": args.seed,
-                **(extra_settings or {})}
-    settings_path = os.path.join(args.out, "settings.json")
+
+def run_tasks(folder, settings, tasks):
+    """Save the result of every task that has none yet. Returns the path of the results.
+
+    A task is (key, function). The key is the part of the saved row that identifies it.
+    """
+    os.makedirs(folder, exist_ok=True)
+    settings_path = os.path.join(folder, "settings.json")
     if os.path.exists(settings_path):
         with open(settings_path, encoding="utf-8") as f:
             saved = json.load(f)
         if saved != settings:
-            sys.exit(f"{args.out} holds results for {saved}. Choose another folder with --out.")
+            sys.exit(f"{folder} holds results for {saved}. Choose another folder with --out.")
     else:
         with open(settings_path, "w", encoding="utf-8") as f:
             json.dump(settings, f)
 
-    results_path = os.path.join(args.out, "results.jsonl")
-    done = set()
+    results_path = os.path.join(folder, "results.jsonl")
+    saved = []
     if os.path.exists(results_path):
         with open(results_path, encoding="utf-8") as f:
-            done = {(r["pair"], r["version"]) for r in map(json.loads, f)}
-    todo = [(i, v) for i in range(args.pairs) for v in ("same", "diff") if (i, v) not in done]
-    print(f"{len(done)} images already done, {len(todo)} to go.")
+            saved = [json.loads(line) for line in f]
+    todo = [task for key, task in tasks if not any(key.items() <= row.items() for row in saved)]
+    print(f"{len(tasks) - len(todo)} images already done, {len(todo)} to go.")
 
     start = time.time()
     with open(results_path, "a", encoding="utf-8") as f:
-        for count, (index, version) in enumerate(todo, 1):
-            images, info = make_pair(index, args.seed)
-            f.write(json.dumps(run_one(model, images[version], info, version)) + "\n")
+        for count, task in enumerate(todo, 1):
+            f.write(json.dumps(task()) + "\n")
             f.flush()
             per_image = (time.time() - start) / count
             if count == 1 or count % 10 == 0 or count == len(todo):
                 print(f"{count}/{len(todo)} images, {per_image:.1f} s each, "
                       f"about {per_image * (len(todo) - count) / 60:.0f} min left", flush=True)
+    return results_path
 
-    text = build_report(results_path)
-    with open(os.path.join(args.out, "report.txt"), "w", encoding="utf-8") as f:
+
+def save_report(folder, text):
+    with open(os.path.join(folder, "report.txt"), "w", encoding="utf-8") as f:
         f.write(text + "\n")
-    print("\n" + text)
+    print("\n" + text, flush=True)
+
+
+def run(args, run_one, build_report, extra_settings=None):
+    """Check the model, then save run_one(model, image, info, version) for every image."""
+    model = open_model(args)
+    if args.check_only:
+        return
+
+    def answer(index, version):
+        images, info = make_pair(index, args.seed)
+        return run_one(model, images[version], info, version)
+
+    tasks = [({"pair": i, "version": v}, partial(answer, i, v))
+             for i in range(args.pairs) for v in ("same", "diff")]
+    settings = {"model": model.name, "backend": args.backend, "seed": args.seed,
+                **(extra_settings or {})}
+    save_report(args.out, build_report(run_tasks(args.out, settings, tasks)))
 
 
 if __name__ == "__main__":
